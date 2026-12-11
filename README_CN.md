@@ -59,7 +59,8 @@ python install.py
 模型放到 ComfyUI 的 `models/`：
 
 - `diffusion_models/`：H3 视频 checkpoint（ref2va / fl2va）
-- `text_encoders/`：`qwen3vl_32b_minimax_h3_int8_convrot.safetensors`
+- `text_encoders/`：`qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors`（推荐）
+  或官方 BF16；Tela 原生 ABI 不接受 convrot-256 int8 的 `embed_tokens`
 - `vae/`：`minimax_h3_video_vae_int8_convrot.safetensors`、`minimax_h3_audio_vae_fp32.safetensors`
 - `loras/`：可选的加速 / 人物 / 风格 LoRA
 

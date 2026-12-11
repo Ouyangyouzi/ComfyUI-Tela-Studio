@@ -36,6 +36,18 @@ The machine-readable copy is `runtime_manifest.json`.
 `latent.safetensors` markers, so older runtimes fail with a clear message
 instead of producing a broken render.
 
+## Text encoder compatibility
+
+Tela's native ABI rejects ComfyUI convrot-256 INT8 rotations in
+`embed_tokens`. Use one of:
+
+- `qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors` (tested)
+- an official BF16 text encoder
+- another canonical Tela W4A8 / NVFP4 checkpoint
+
+`qwen3vl_8b_int8_convrot.safetensors` fails with:
+`text_encoder: embed_tokens uses unsupported ComfyUI convrot-256 int8 rotation`.
+
 ## Upgrade
 
 ```powershell
