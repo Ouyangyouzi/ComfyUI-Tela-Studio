@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.2.0 — 2026-12-11
+
+- Added the Infinite Canvas companion plugin
+  `canvas/workflow-tela-studio` with the model label `H3 ( Tela Studio )`.
+- Maps 9 images, 3 videos and 3 audios to `参考图1..9`, `参考视频1..3` and
+  `参考音频1..3`; supports text, first/last frame and reference modes.
+- Speed tiers: `Pika 6步` and `标准 8步`.
+- Gateway: added a `loader: "video"` binding that links `LoadVideo` directly
+  to VIDEO inputs, and raised standalone audio references from 2 to 3.
+- Verified from the canvas: model listed, T2VA generation completed and the
+  video card rendered with a playable blob.
+- Verified the same workflow with 9 images + 3 videos through `/v1/videos`
+  (640×1152, 56 frames, 24 fps, 2.333 s).
+
 ## 0.1.1 — 2026-12-11
 
 - Fixed `ffmpeg` discovery for Tela 0.5.19, whose archive no longer ships

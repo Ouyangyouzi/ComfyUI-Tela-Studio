@@ -1,0 +1,146 @@
+{
+  "version": 1,
+  "workflows": [
+    {
+      "id": "video-tela-studio",
+      "name": "video-tela-studio",
+      "label": "H3 ( Tela Studio )",
+      "type": "video",
+      "file": "tela-studio.json",
+      "placement": ["main"],
+      "order": 41,
+      "modelMode": "multi",
+      "description": "Tela Studio：原生 9 图 + 3 视频 + 3 音频，支持文生视频、首尾帧和多模态参考。",
+      "lora": null,
+      "videoPanel": {
+        "modes": [
+          { "value": "text", "labelKey": "textH3", "hintKey": "textHint" },
+          { "value": "frames", "labelKey": "framesH3", "hintKey": "framesHint" },
+          { "value": "reference", "labelKey": "referenceH3", "hintKey": "referenceHint" }
+        ],
+        "notifyModeChange": true,
+        "framePositions": [
+          { "value": "first", "labelKey": "firstFrame" },
+          { "value": "last", "labelKey": "lastFrame" },
+          { "value": "both", "labelKey": "bothFrames" }
+        ],
+        "groups": [
+          {
+            "id": "tela-studio-profile",
+            "titleKey": "speedTier",
+            "noteKey": "telaStudioSpeedHint",
+            "param": "telaStudioProfile",
+            "store": "params",
+            "defaultValue": "Pika 6步",
+            "columns": 2,
+            "options": [
+              { "value": "Pika 6步", "labelKey": "speedTierFast" },
+              { "value": "标准 8步", "labelKey": "selfLiftQuality" }
+            ]
+          }
+        ]
+      },
+      "transitionStepPlan": { "fast": 6, "quality": 8, "default": 6 },
+      "parameters": [
+        {
+          "key": "seed",
+          "label": "种子",
+          "type": "number",
+          "min": 1,
+          "max": 2147483647,
+          "step": 1,
+          "description": "留空则每次随机"
+        }
+      ],
+      "bindings": {
+        "mode": {
+          "node": "200",
+          "input": "模式",
+          "from": "mode",
+          "default": "文生视频（T2VA）",
+          "map": {
+            "text": "文生视频（T2VA）",
+            "frames": "首尾帧（FL2VA）",
+            "reference": "多模态参考（Ref2VA）"
+          }
+        },
+        "prompt": { "node": "200", "input": "提示词" },
+        "width": { "node": "200", "input": "宽", "from": "size.width", "transform": "snap32", "default": 640 },
+        "height": { "node": "200", "input": "高", "from": "size.height", "transform": "snap32", "default": 1152 },
+        "length": { "node": "200", "input": "时长秒", "from": "seconds", "transform": "float", "default": 5 },
+        "seed": { "node": "200", "input": "种子", "from": "params.seed", "transform": "int", "random": true },
+        "steps": {
+          "node": "200",
+          "input": "步数",
+          "from": "params.telaStudioProfile",
+          "transform": "int",
+          "default": 6,
+          "map": { "Pika 6步": 6, "标准 8步": 8 }
+        },
+        "sampler": {
+          "node": "200",
+          "input": "采样器",
+          "from": "params.telaStudioProfile",
+          "default": "标准 euler",
+          "map": { "Pika 6步": "标准 euler", "标准 8步": "标准 euler" }
+        },
+        "lora": {
+          "node": "200",
+          "input": "LoRA1",
+          "from": "params.telaStudioProfile",
+          "default": "不挂 LoRA",
+          "map": {
+            "Pika 6步": "pika_h3_flex_ref2va_comfy_bf16.safetensors",
+            "标准 8步": "不挂 LoRA"
+          }
+        },
+        "refs": {
+          "node": "200",
+          "input": "参考图",
+          "from": "image",
+          "array": true,
+          "inputPrefix": "参考图",
+          "indexBase": 1,
+          "min": 0,
+          "max": 9,
+          "modes": ["reference"]
+        },
+        "videos": {
+          "node": "200",
+          "input": "参考视频",
+          "from": "video",
+          "array": true,
+          "inputPrefix": "参考视频",
+          "indexBase": 1,
+          "min": 0,
+          "max": 3,
+          "loadType": "video",
+          "loader": "video",
+          "modes": ["reference"]
+        },
+        "audios": {
+          "node": "200",
+          "input": "参考音频",
+          "from": "audio",
+          "array": true,
+          "inputPrefix": "参考音频",
+          "indexBase": 1,
+          "min": 0,
+          "max": 3,
+          "loadType": "audio",
+          "modes": ["reference"]
+        },
+        "frames": {
+          "node": "200",
+          "input": "首帧",
+          "from": "image",
+          "frameMode": true,
+          "firstInput": "首帧",
+          "lastInput": "尾帧",
+          "max": 2,
+          "modes": ["frames"]
+        }
+      }
+    }
+  ]
+}
