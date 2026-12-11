@@ -4,6 +4,8 @@
 
 - MIT attribution and NOTICE.
 - CI: syntax check and unit tests.
+- CI workflow definition is ready in `docs/ci.yml`; activate it after granting
+  the CLI token the `workflow` scope.
 - Upstream sync procedure.
 - Documented feature matrix.
 

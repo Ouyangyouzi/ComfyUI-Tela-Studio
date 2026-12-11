@@ -1,3 +1,8 @@
+# Copy this file to .github/workflows/ci.yml after granting the GitHub CLI
+# token the `workflow` scope:
+#
+#   gh auth refresh -h github.com -s workflow
+#
 name: CI
 
 on:
