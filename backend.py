@@ -11,7 +11,10 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 import time
+import atexit
+from functools import wraps
 from pathlib import Path
 
 from .runtime import cli_help, find_executable, log
@@ -327,8 +330,13 @@ def gpu_memory_mb() -> tuple[int, int]:
         return 0, 0
 
 
+_PREPARING = False
+
+
 def free_comfy_memory() -> None:
     """先让 ComfyUI 把自己占的显存交出来，再起 tela，避免两边抢。"""
+    global _PREPARING
+    _PREPARING = True
     try:
         import comfy.model_management as model_management
         model_management.unload_all_models()
@@ -336,6 +344,8 @@ def free_comfy_memory() -> None:
         log("已让 ComfyUI 卸载自己的模型、释放显存缓存")
     except Exception:
         pass
+    finally:
+        _PREPARING = False
 
 
 def plan_memory(vram_choice: str = "auto", ram_limit_mb: int = 0,
@@ -1163,6 +1173,158 @@ def _ascii_option_paths(options: list[str], work: Path) -> list[str]:
     return result
 
 
+_RESIDENT = None
+_RESIDENT_HINT = None
+
+
+class _ResidentWorker:
+    """A long-lived ABI worker that keeps the Tela engine loaded."""
+
+    def __init__(self):
+        self.process = None
+        self.sink = None
+        self.lock = threading.Lock()
+
+    def alive(self) -> bool:
+        return self.process is not None and self.process.poll() is None
+
+    def start(self, env) -> None:
+        worker = Path(__file__).with_name("resident_worker.py")
+        log_path = Path(tempfile.gettempdir()) / "tela-studio-resident.log"
+        log_path.parent.mkdir(parents=True, exist_ok=True)
+        self.sink = log_path.open("ab", buffering=0)
+        self.process = subprocess.Popen(
+            [sys.executable, str(worker), "--serve"],
+            stdin=subprocess.PIPE, stdout=self.sink, stderr=subprocess.STDOUT,
+            text=True, bufsize=1, creationflags=CREATE_NO_WINDOW,
+            env=env or None, cwd=str(Path(__file__).resolve().parent),
+        )
+        log(f"Tela Studio 常驻 worker 已启动 pid={self.process.pid} 日志={log_path}")
+
+    def render(self, config_path: Path, work: Path, env, progress, progress_path: Path) -> bool:
+        with self.lock:
+            if not self.alive():
+                self.start(env)
+            response = work / "resident_response.json"
+            try:
+                response.unlink()
+            except FileNotFoundError:
+                pass
+            request = {"op": "render", "config": str(config_path), "response": str(response)}
+            try:
+                self.process.stdin.write(json.dumps(request) + "\n")
+                self.process.stdin.flush()
+            except (BrokenPipeError, OSError):
+                self.close()
+                return False
+            while True:
+                if response.is_file():
+                    try:
+                        payload = json.loads(response.read_text(encoding="utf-8"))
+                    except (OSError, ValueError):
+                        payload = None
+                    if payload is not None:
+                        if payload.get("ok"):
+                            return True
+                        raise TelaError("常驻渲染失败：" + str(payload.get("error") or "unknown"))
+                if self.process.poll() is not None:
+                    return False
+                if progress:
+                    progress(_read_progress(progress_path))
+                time.sleep(0.5)
+
+    def free_vram(self) -> bool:
+        if not self.alive():
+            return False
+        try:
+            self.process.stdin.write('{"op":"free"}\n')
+            self.process.stdin.flush()
+            return True
+        except (BrokenPipeError, OSError):
+            return False
+
+    def close(self) -> None:
+        process = self.process
+        self.process = None
+        if process is not None:
+            try:
+                if process.poll() is None:
+                    try:
+                        process.stdin.write('{"op":"close"}\n')
+                        process.stdin.flush()
+                        process.wait(timeout=5)
+                    except (BrokenPipeError, OSError, subprocess.TimeoutExpired):
+                        process.kill()
+                        try:
+                            process.wait(timeout=5)
+                        except subprocess.TimeoutExpired:
+                            pass
+            finally:
+                log("Tela Studio 常驻 worker 已释放")
+        if self.sink is not None:
+            try:
+                self.sink.close()
+            except OSError:
+                pass
+            self.sink = None
+
+
+def close_resident() -> None:
+    if _RESIDENT is not None:
+        _RESIDENT.close()
+
+
+def _resident_worker() -> "_ResidentWorker":
+    global _RESIDENT
+    if _RESIDENT is None:
+        _RESIDENT = _ResidentWorker()
+    return _RESIDENT
+
+
+atexit.register(close_resident)
+
+
+def resident_warm() -> bool:
+    return _RESIDENT is not None and _RESIDENT.alive()
+
+
+def resident_plan_hint():
+    if resident_warm() and _RESIDENT_HINT:
+        return dict(_RESIDENT_HINT)
+    return None
+
+
+def apply_resident_plan(plan: dict) -> dict:
+    hint = resident_plan_hint()
+    if hint:
+        if hint.get("vram"):
+            plan["vram"] = hint["vram"]
+        if hint.get("env"):
+            plan["env"] = dict(hint["env"])
+    return plan
+
+
+def _install_resident_hook() -> None:
+    try:
+        import comfy.model_management as model_management
+    except Exception:
+        return
+    original = model_management.free_memory
+    if getattr(original, "_tela_studio_hook", False):
+        return
+
+    @wraps(original)
+    def free_memory(memory_required, device, *args, **kwargs):
+        result = original(memory_required, device, *args, **kwargs)
+        if not _PREPARING and memory_required >= 512 * MB and resident_warm():
+            log("ComfyUI 需要显存，释放 Tela Studio 常驻 worker")
+            close_resident()
+        return result
+
+    free_memory._tela_studio_hook = True
+    model_management.free_memory = free_memory
+
+
 def render_via_abi(*, executable: Path, args: list[str], prompt: str, width: int, height: int,
                    frames: int, seed: int, cfg: float, output: Path, log_path: Path,
                    env: dict | None = None, progress=None, read_limit: int = 0,
@@ -1223,28 +1385,42 @@ def render_via_abi(*, executable: Path, args: list[str], prompt: str, width: int
     child_env = {**os.environ, **env} if env else None
     started = time.time()
     progress_path = work / "abi_progress.json"
-    with log_path.open("wb") as sink:
+    resident_ok = False
+    if os.environ.get("TELA_STUDIO_RESIDENCY", "1") != "0":
         try:
-            process = subprocess.Popen(
-                [sys.executable, str(worker), str(config_path)],
-                stdin=subprocess.DEVNULL, stdout=sink, stderr=subprocess.STDOUT,
-                creationflags=CREATE_NO_WINDOW, env=child_env,
-            )
-        except OSError as error:
-            raise TelaError(f"启动原生渲染失败：{error}") from error
-        try:
-            while process.poll() is None:
-                time.sleep(0.5)
-                if progress:
-                    progress(_read_progress(progress_path))
-        except BaseException:
-            process.kill()
-            try:
-                process.wait(timeout=15)
-            except subprocess.TimeoutExpired:
-                pass
+            _install_resident_hook()
+            resident_ok = _resident_worker().render(config_path, work, child_env, progress, progress_path)
+        except TelaError:
             raise
-    text = log_path.read_text(encoding="utf-8", errors="replace")
+        except Exception as error:
+            log(f"常驻 worker 不可用，回退一次性进程：{error}")
+            resident_ok = False
+    if resident_ok:
+        process = None
+        text = ""
+    else:
+        with log_path.open("wb") as sink:
+            try:
+                process = subprocess.Popen(
+                    [sys.executable, str(worker), str(config_path)],
+                    stdin=subprocess.DEVNULL, stdout=sink, stderr=subprocess.STDOUT,
+                    creationflags=CREATE_NO_WINDOW, env=child_env,
+                )
+            except OSError as error:
+                raise TelaError(f"启动原生渲染失败：{error}") from error
+            try:
+                while process.poll() is None:
+                    time.sleep(0.5)
+                    if progress:
+                        progress(_read_progress(progress_path))
+            except BaseException:
+                process.kill()
+                try:
+                    process.wait(timeout=15)
+                except subprocess.TimeoutExpired:
+                    pass
+                raise
+        text = log_path.read_text(encoding="utf-8", errors="replace")
     report_path = work / "abi_out" / "report.json"
     report = {}
     if report_path.is_file():
@@ -1252,9 +1428,17 @@ def render_via_abi(*, executable: Path, args: list[str], prompt: str, width: int
             report = json.loads(report_path.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             report = {}
-    if process.returncode != 0 or not report.get("ok"):
+    if (process is not None and process.returncode != 0) or not report.get("ok"):
         detail = report.get("error") or _tail(text)
         raise TelaError(f"tela 原生渲染失败：{detail}\n{_tail(text, 800)}")
+    if resident_ok:
+        global _RESIDENT_HINT
+        budget = next((item.split("=", 1)[1] for item in options if item.startswith("vram-budget=")), None)
+        _RESIDENT_HINT = {
+            "vram": budget,
+            "env": {key: value for key, value in (child_env or {}).items() if key.startswith("H3_HOST_")},
+        }
+        log(f"常驻引擎模式：{report.get('engine')}")
     log(f"tela 原生接口完成，用时 {time.time() - started:.1f} 秒；日志：{log_path}")
     for line in text.splitlines():
         if line.startswith(("[tela:perf]", "dit_load ", "decode ")):

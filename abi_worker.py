@@ -165,6 +165,12 @@ class Engine:
         lib.h3_close.argtypes = [c_void_p]
         lib.h3_get_output_spec.restype = c_int
         lib.h3_get_output_spec.argtypes = [c_void_p, POINTER(OutputSpec)]
+        if hasattr(lib, "h3_set"):
+            lib.h3_set.restype = c_int
+            lib.h3_set.argtypes = [c_void_p, POINTER(c_char_p), c_int]
+        if hasattr(lib, "h3_free_vram"):
+            lib.h3_free_vram.restype = c_int
+            lib.h3_free_vram.argtypes = [c_void_p]
         self.abi = int(lib.h3_abi_version())
         if self.abi not in (4, 5):
             raise RuntimeError(
@@ -176,6 +182,7 @@ class Engine:
         self.Inputs = make_inputs(self.Picture, self.Video, AudioRefV5, self.v5)
         self.handle = None
         self._progress = None
+        self._options = None
 
     def check_sizes(self) -> None:
         lib = self.lib
@@ -206,6 +213,41 @@ class Engine:
         self.handle = self.lib.h3_open_ex(pairs, len(options), callback_fn, None)
         if not self.handle:
             raise RuntimeError(self.lib.h3_error(None).decode("utf-8", "replace"))
+        self._options = list(options)
+
+    def set_progress(self, progress_path=None, total_hint=0):
+        if progress_path:
+            self._write_path = progress_path
+            self._last = 0.0
+            self._total = total_hint
+
+    def configure(self, options, progress_path=None, total_hint=0) -> str:
+        """Reuse the loaded engine when the options are unchanged."""
+        options = list(options)
+        self.set_progress(progress_path, total_hint)
+        if self.handle is None:
+            self.open(options, progress_path, total_hint)
+            return "open"
+        if options == self._options:
+            return "reuse"
+        setter = getattr(self.lib, "h3_set", None)
+        if setter is not None:
+            argv = (c_char_p * (len(options) + 1))(
+                *[b"reset", *[str(item).encode("utf-8") for item in options]]
+            )
+            if setter(self.handle, argv, len(options) + 1) == 0:
+                self._options = options
+                return "update"
+        self.close()
+        self.open(options, progress_path, total_hint)
+        return "reopen"
+
+    def free_vram(self) -> bool:
+        free = getattr(self.lib, "h3_free_vram", None)
+        if free is None or self.handle is None:
+            return False
+        free(self.handle)
+        return True
 
     def _on_progress(self, event):
         now = time.time()

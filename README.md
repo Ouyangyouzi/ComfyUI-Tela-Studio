@@ -40,7 +40,7 @@ independently from public behavior.
 | VRAM / RAM budgets | Available |
 | Native ABI, no mp4 round-trip | Available |
 | Latest Tela v0.5.19 | Tested |
-| Model residency | Planned |
+| Model residency | Available (0.3.0) |
 | Runtime install / rollback | Planned |
 | H3 Image, frame locks, Persona Pack | Planned |
 | Infinite Canvas companion | Planned |

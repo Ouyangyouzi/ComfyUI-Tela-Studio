@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.3.0 — 2026-12-11
+
+- Added model residency: a long-lived `resident_worker.py` keeps the H3 engine
+  loaded between jobs and reuses it when the engine options are unchanged.
+- ComfyUI can reclaim the worker through `model_management.free_memory`;
+  Tela's own pre-run cleanup is excluded so it does not evict the worker.
+- Resident budget and `H3_HOST_*` limits are reused for the next job.
+- Measured on 640×1152 / 2.333 s / 6-step Pika: 55.2 s cold, 47.4 s warm
+  (~14% faster); the second run logs `cache prompt=hit sheet=hit guide=hit`.
+- Set `TELA_STUDIO_RESIDENCY=0` to disable residency.
+
 ## 0.2.0 — 2026-12-11
 
 - Added the Infinite Canvas companion plugin

@@ -700,8 +700,9 @@ class DsaiH3TelaSampler:
             backend.free_comfy_memory()
             time.sleep(0.5)                  # 卸载模型要一点时间，等显存数字落定再读
             plan = backend.plan_memory(vram_choice, 内存上限MB)
+            backend.apply_resident_plan(plan)
             log("资源预算：" + backend.describe_plan(plan))
-            if plan["gpu_free_mb"] and plan["gpu_free_mb"] < 6144:
+            if plan["gpu_free_mb"] and plan["gpu_free_mb"] < 6144 and not backend.resident_warm():
                 raise backend.TelaError(
                     f"空闲显存只有 {plan['gpu_free_mb'] / 1024:.1f} GB，tela 最低也要 6GB 左右，"
                     "现在开跑大概率显存不足。"
