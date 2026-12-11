@@ -1,0 +1,26 @@
+{
+  "tested": "v0.5.19",
+  "tested_at": "2026-12-11",
+  "abi": 5,
+  "latest_check": "https://github.com/sfumato-ai/tela/releases/latest",
+  "windows": [
+    {
+      "version": "v0.5.19",
+      "cuda": "cu128",
+      "name": "tela-windows-x86_64.zip",
+      "sha256": "2620c9c69f18b633b248833857f22a7d0c571acc4429e194a728ef8bfcaa9ae4"
+    },
+    {
+      "version": "v0.5.19",
+      "cuda": "cu134",
+      "name": "tela-windows-x86_64-cu134.zip",
+      "sha256": "1c328d872eb660052d00bacc461a8aa99a33a66af8dccd65aa86fc667d748f50"
+    }
+  ],
+  "feature_gates": {
+    "latent_canvas": "v0.5.19",
+    "multi_reference_video": "v0.5.1",
+    "multi_reference_audio": "v0.5.8",
+    "h3_image": "v0.5.19"
+  }
+}

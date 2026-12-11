@@ -747,7 +747,7 @@ def _binary_has_marker(path: Path) -> bool:
 def supports_latent_canvas(executable: Path) -> bool:
     """引擎是否支持把 H3 潜空间当画布（--canvas x.safetensors）。
 
-    0.5.18 及更早的正式版都只认图片/视频（传 latent 会被丢给 ffmpeg 报
+    0.5.18 及更早的正式版都只认图片/视频（0.5.19 起支持 latent.safetensors；更早版本传 latent 会被丢给 ffmpeg 报
     「Invalid data found」），main 分支才加了 read_latent_canvas。
     这里先看 help 有没有写 latent.safetensors，再直接查二进制的特征字符串；
     结果按「文件 + 修改时间 + 大小」缓存，不会每次都翻一遍几百 MB。

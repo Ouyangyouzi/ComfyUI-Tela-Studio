@@ -6,9 +6,10 @@
 并跟随 [sfumato-ai/tela](https://github.com/sfumato-ai/tela) 官方运行时升级。
 
 > 当前版本 `0.1.0` 是干净的 MIT 基线：保留 dsAI 的原生 ABI、9 图 + 3 视频 +
-> 3 音频、H3 latent 输出/二采、长视频分段和显存/内存预算。Mie-Tela 风格的
-> 模型常驻、运行时管理器、H3 Image、Ref2VA 帧锁、Persona Pack 和实时预览
-> 会在后续版本中独立实现。
+> 3 音频、H3 latent 输出/二采、长视频分段和显存/内存预算。已按 Tela 最新版
+> `v0.5.19`（ABI 5）验证，H3 latent 续写可用。Mie-Tela 风格的模型常驻、
+> 运行时管理器、H3 Image、Ref2VA 帧锁、Persona Pack 和实时预览会在后续版本
+> 中独立实现。
 
 ## 为什么以 dsAI 为底座
 
@@ -34,6 +35,7 @@ Mie-Tela 目前**没有 LICENSE 文件**，默认保留所有权利。因此本�
 | 多 LoRA 栈、branch / fold | 可用 |
 | 显存 / 内存预算 | 可用 |
 | 原生 ABI，无 mp4 回解码 | 可用 |
+| Tela 最新版 v0.5.19 支持 | 已测试 |
 | 模型常驻 | 规划中 |
 | 运行时安装 / 回滚 | 规划中 |
 | H3 Image、帧锁、Persona Pack | 规划中 |
@@ -52,6 +54,7 @@ python install.py
 
 首次运行会自动下载官方 Tela 运行时（约 600 MB）。也可以把官方
 `tela-windows-x86_64.zip` 放到插件根目录后运行 `python install.py` 离线安装。
+安装后运行 `python scripts/check-runtime.ps1` 可确认版本、ABI 和 latent 支持。
 
 模型放到 ComfyUI 的 `models/`：
 

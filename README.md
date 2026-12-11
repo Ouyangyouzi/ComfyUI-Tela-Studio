@@ -8,9 +8,10 @@ combine the strengths of dsAI and Mie-Tela while tracking the official
 
 > Version `0.1.0` is a clean MIT baseline: native H3 ABI, 9 reference images,
 > 3 reference videos, 3 reference audios, H3 latent output/refinement, long-video
-> segmentation and VRAM/RAM budgets. Mie-style model residency, runtime manager,
-> H3 Image, Ref2VA frame locks, Persona Pack and live preview are planned as
-> independent implementations.
+> segmentation and VRAM/RAM budgets. Tested against the latest Tela `v0.5.19`
+> (ABI 5), including latent continuation. Mie-style model residency, runtime
+> manager, H3 Image, Ref2VA frame locks, Persona Pack and live preview are
+> planned as independent implementations.
 
 ## Why dsAI as the base
 
@@ -38,6 +39,7 @@ independently from public behavior.
 | Multi-LoRA stack, branch / fold | Available |
 | VRAM / RAM budgets | Available |
 | Native ABI, no mp4 round-trip | Available |
+| Latest Tela v0.5.19 | Tested |
 | Model residency | Planned |
 | Runtime install / rollback | Planned |
 | H3 Image, frame locks, Persona Pack | Planned |
@@ -56,6 +58,7 @@ python install.py
 
 The first run downloads the official Tela runtime (~600 MB). Offline install:
 place `tela-windows-x86_64.zip` next to `install.py` and run `python install.py`.
+Run `python scripts/check-runtime.ps1` to verify version, ABI and latent support.
 
 ## Upstream sync
 
