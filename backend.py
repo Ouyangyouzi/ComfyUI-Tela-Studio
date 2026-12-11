@@ -130,25 +130,107 @@ def seconds_for_frames(frames: int) -> float:
     return frames / H3_FPS
 
 
+def _runtime_bin_dirs():
+    """Directories that may contain the ffmpeg shipped with older runtimes."""
+    directories = []
+    configured = os.environ.get("TELA_EXECUTABLE")
+    if configured:
+        candidate = Path(configured).expanduser()
+        if candidate.is_file():
+            directories.append(candidate.resolve().parent)
+    runtime_root = Path(__file__).resolve().parent / ".runtime"
+    if runtime_root.is_dir():
+        directories.extend(
+            sorted((item / "bin" for item in runtime_root.glob("tela-*")), reverse=True)
+        )
+    return [directory for directory in directories if directory.is_dir()]
+
+
+def _find_tool(name: str, env_name: str) -> str | None:
+    configured = os.environ.get(env_name)
+    if configured:
+        candidate = Path(configured).expanduser()
+        if candidate.is_file():
+            return str(candidate)
+    for directory in _runtime_bin_dirs():
+        candidate = directory / name
+        if candidate.is_file():
+            return str(candidate)
+    return shutil.which(name)
+
+
 def _ffmpeg() -> str:
-    for name in ("ffmpeg.exe", "ffmpeg"):
-        found = shutil.which(name)
-        if found:
-            return found
-    raise TelaError("ffmpeg not found: put ffmpeg on ComfyUI PATH (the node uses it to read the video back).")
+    found = _find_tool("ffmpeg.exe", "TELA_FFMPEG")
+    if found:
+        return found
+    try:
+        import imageio_ffmpeg
+
+        bundled = imageio_ffmpeg.get_ffmpeg_exe()
+        if bundled and Path(bundled).is_file():
+            return bundled
+    except Exception:
+        pass
+    raise TelaError(
+        "ffmpeg not found: set TELA_FFMPEG, install imageio-ffmpeg, "
+        "or put ffmpeg on ComfyUI PATH (the node uses it to read the video back)."
+    )
 
 
 def _ffprobe() -> str:
-    for name in ("ffprobe.exe", "ffprobe"):
-        found = shutil.which(name)
-        if found:
-            return found
-    raise TelaError("ffprobe not found: put ffprobe on ComfyUI PATH.")
+    found = _find_tool("ffprobe.exe", "TELA_FFPROBE")
+    if found:
+        return found
+    try:
+        sibling = Path(_ffmpeg()).with_name("ffprobe.exe" if os.name == "nt" else "ffprobe")
+        if sibling.is_file():
+            return str(sibling)
+    except TelaError:
+        pass
+    raise TelaError("ffprobe not found: set TELA_FFPROBE or put ffprobe on ComfyUI PATH.")
+
+
+def _ffmpeg_probe(path: Path) -> dict:
+    """Probe a media file with ffmpeg when ffprobe is unavailable."""
+    result = subprocess.run(
+        [_ffmpeg(), "-hide_banner", "-i", str(path)],
+        capture_output=True, encoding="utf-8", errors="replace", timeout=60,
+        creationflags=CREATE_NO_WINDOW,
+    )
+    text = f"{result.stderr or ''}\n{result.stdout or ''}"
+    size = re.search(r"(\d{2,5})x(\d{2,5})", text)
+    if not size:
+        raise TelaError(f"Could not read media size: {path} ({text[-300:]})")
+    width, height = int(size.group(1)), int(size.group(2))
+    fps_match = re.search(r"(\d+(?:\.\d+)?)\s+fps", text)
+    fps = float(fps_match.group(1)) if fps_match else float(H3_FPS)
+    duration_match = re.search(r"Duration:\s*(\d+):(\d+):(\d+(?:\.\d+)?)", text)
+    seconds = 0.0
+    if duration_match:
+        seconds = (
+            int(duration_match.group(1)) * 3600
+            + int(duration_match.group(2)) * 60
+            + float(duration_match.group(3))
+        )
+    rate_match = re.search(r"Audio:.*?(\d+)\s+Hz", text)
+    return {
+        "width": width,
+        "height": height,
+        "fps": fps,
+        "duration": seconds,
+        "frames": int(round(seconds * fps)) if seconds > 0 else 0,
+        "has_audio": "Audio:" in text,
+        "sample_rate": int(rate_match.group(1)) if rate_match else 0,
+    }
 
 
 def video_frames(path: Path) -> int:
+    try:
+        probe = _ffprobe()
+    except TelaError:
+        return int(_ffmpeg_probe(path).get("frames") or 0)
     result = subprocess.run(
-        [_ffprobe(), "-v", "error", "-select_streams", "v:0", "-count_frames",
+        [probe, "-v", "error", "-select_streams", "v:0", "-count_frames",
          "-show_entries", "stream=nb_read_frames", "-of", "csv=p=0", str(path)],
         capture_output=True, encoding="utf-8", errors="replace", timeout=120,
         creationflags=CREATE_NO_WINDOW,
@@ -161,8 +243,12 @@ def video_frames(path: Path) -> int:
 
 def video_has_audio(path: Path) -> bool:
     """这段视频有没有音轨（--audio forced 只能沿用有声音的参考视频）。"""
+    try:
+        probe = _ffprobe()
+    except TelaError:
+        return bool(_ffmpeg_probe(path).get("has_audio"))
     result = subprocess.run(
-        [_ffprobe(), "-v", "error", "-select_streams", "a:0",
+        [probe, "-v", "error", "-select_streams", "a:0",
          "-show_entries", "stream=index", "-of", "csv=p=0", str(path)],
         capture_output=True, encoding="utf-8", errors="replace", timeout=60,
         creationflags=CREATE_NO_WINDOW,
@@ -829,14 +915,20 @@ def split_refs(refs: list[str]) -> tuple[list[str], list[str], list[str]]:
 
 
 def _probe_video(path: Path) -> dict:
+    try:
+        probe = _ffprobe()
+    except TelaError:
+        return _ffmpeg_probe(path)
     result = subprocess.run(
-        [_ffprobe(), "-v", "error", "-select_streams", "v:0",
-         "-show_entries", "stream=width,height,r_frame_rate,avg_frame_rate,nb_frames", "-of", "json", str(path)],
+        [probe, "-v", "error", "-select_streams", "v:0",
+         "-show_entries", "stream=width,height,r_frame_rate,avg_frame_rate,nb_frames:format=duration",
+         "-of", "json", str(path)],
         capture_output=True, encoding="utf-8", errors="replace", timeout=60,
         creationflags=CREATE_NO_WINDOW,
     )
     try:
-        stream = json.loads(result.stdout or "{}")["streams"][0]
+        payload = json.loads(result.stdout or "{}")
+        stream = payload["streams"][0]
         width, height = int(stream["width"]), int(stream["height"])
     except (ValueError, KeyError, IndexError, TypeError) as error:
         raise TelaError(f"读不出参考视频的尺寸：{path}（{result.stderr[:200]}）") from error
@@ -852,12 +944,26 @@ def _probe_video(path: Path) -> dict:
                     break
             except (ValueError, ZeroDivisionError):
                 continue
-    return {"width": width, "height": height, "fps": fps if fps > 0 else float(H3_FPS)}
+    fps = fps if fps > 0 else float(H3_FPS)
+    reported = str(stream.get("nb_frames") or "")
+    frames = int(reported) if reported.isdigit() else 0
+    if not frames:
+        try:
+            duration = float((payload.get("format") or {}).get("duration") or 0)
+        except (TypeError, ValueError):
+            duration = 0.0
+        if duration > 0:
+            frames = int(round(duration * fps))
+    return {"width": width, "height": height, "fps": fps, "frames": frames}
 
 
 def _probe_audio_rate(path: Path) -> int:
+    try:
+        probe = _ffprobe()
+    except TelaError:
+        return int(_ffmpeg_probe(path).get("sample_rate") or 0)
     result = subprocess.run(
-        [_ffprobe(), "-v", "error", "-select_streams", "a:0", "-show_entries", "stream=sample_rate",
+        [probe, "-v", "error", "-select_streams", "a:0", "-show_entries", "stream=sample_rate",
          "-of", "csv=p=0", str(path)],
         capture_output=True, encoding="utf-8", errors="replace", timeout=60,
         creationflags=CREATE_NO_WINDOW,
@@ -1266,19 +1372,9 @@ def read_mp4(path: Path, max_frames: int = 0, progress=None):
     if not path.is_file():
         raise TelaError(f"渲染结果文件不存在：{path}")
 
-    probe = subprocess.run(
-        [_ffprobe(), "-v", "error", "-select_streams", "v:0",
-         "-show_entries", "stream=width,height,nb_frames", "-of", "json", str(path)],
-        capture_output=True, encoding="utf-8", errors="replace", timeout=60,
-        creationflags=CREATE_NO_WINDOW,
-    )
-    try:
-        stream = json.loads(probe.stdout or "{}")["streams"][0]
-        width, height = int(stream["width"]), int(stream["height"])
-    except (ValueError, KeyError, IndexError, TypeError) as error:
-        raise TelaError(f"Could not read output size: {path} ({probe.stderr[:200]})") from error
-    reported = str(stream.get("nb_frames") or "")
-    total = int(reported) if reported.isdigit() else 0
+    probe = _probe_video(path)
+    width, height = int(probe["width"]), int(probe["height"])
+    total = max(0, int(probe.get("frames") or 0))
     limit = max(0, int(max_frames or 0))
     if limit and total:
         total = min(total, limit)
